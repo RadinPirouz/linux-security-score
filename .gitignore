@@ -1,0 +1,40 @@
+# Runtime / generated
+reports/*
+!reports/.gitkeep
+.ansible_tmp/
+.ansible/
+*.retry
+
+# Local inventory (keep hosts.example.ini tracked)
+inventory/hosts.ini
+inventory/hosts.yml
+inventory/hosts.yaml
+group_vars/*
+!group_vars/.gitkeep
+host_vars/*
+!host_vars/.gitkeep
+
+# Python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.tox/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Editors / local agent state
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+.claude/
+.cursor/
+
+# OS / misc
+*.log
+Thumbs.db
