@@ -1,0 +1,27 @@
+---
+galaxy_info:
+  role_name: security_score
+  namespace: linux_security_score
+  author: RadinPirouz
+  description: Linux host security assessment role.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+    - name: Debian
+      versions:
+        - bookworm
+        - bullseye
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - security
+    - linux
+    - audit
+
+dependencies: []
