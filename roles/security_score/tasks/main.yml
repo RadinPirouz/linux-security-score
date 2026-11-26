@@ -9,3 +9,6 @@
       - min
       - network
       - hardware
+
+- name: Detect active LSM
+  ansible.builtin.include_tasks: detect_lsm.yml

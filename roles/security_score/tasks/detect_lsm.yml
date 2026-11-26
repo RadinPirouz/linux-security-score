@@ -1,0 +1,51 @@
+---
+- name: Read kernel cmdline
+  ansible.builtin.slurp:
+    src: /proc/cmdline
+  register: proc_cmdline_raw
+  failed_when: false
+
+- name: Parse cmdline
+  ansible.builtin.set_fact:
+    security_cmdline: "{{ (proc_cmdline_raw.content | default('') | b64decode | default('', true) | trim) if (proc_cmdline_raw.content is defined) else '' }}"
+
+- name: Check SELinux tools
+  ansible.builtin.command: getenforce
+  register: getenforce_cmd
+  changed_when: false
+  failed_when: false
+
+- name: Check AppArmor enabled flag
+  ansible.builtin.slurp:
+    src: /sys/module/apparmor/parameters/enabled
+  register: apparmor_enabled_raw
+  failed_when: false
+
+- name: Detect which MAC is active
+  ansible.builtin.set_fact:
+    selinux_available: "{{ getenforce_cmd.rc == 0 }}"
+    selinux_mode: "{{ getenforce_cmd.stdout | default('Disabled') | trim }}"
+    apparmor_kernel: "{{ (apparmor_enabled_raw.content | default('') | b64decode | default('N', true) | trim) == 'Y' }}"
+    lsm_from_cmdline: >-
+      {{
+        'selinux' if ('security=selinux' in security_cmdline) else
+        ('apparmor' if ('security=apparmor' in security_cmdline) else 'unknown')
+      }}
+
+- name: Resolve preferred MAC for scoring
+  ansible.builtin.set_fact:
+    active_mac: >-
+      {{
+        security_score_mac_preference
+        if security_score_mac_preference in ['selinux', 'apparmor']
+        else (
+          'selinux' if (selinux_available | bool and selinux_mode | lower != 'disabled')
+          else (
+            'apparmor' if (apparmor_kernel | bool)
+            else (
+              'selinux' if lsm_from_cmdline == 'selinux'
+              else ('apparmor' if lsm_from_cmdline == 'apparmor' else 'none')
+            )
+          )
+        )
+      }}
