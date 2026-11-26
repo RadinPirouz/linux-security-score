@@ -1,0 +1,16 @@
+---
+# Append one check result to security_checks.
+# Expected vars: check_id, check_category, check_weight, check_status (pass|fail|skip),
+#                check_message
+- name: Record security check {{ check_id }}
+  ansible.builtin.set_fact:
+    security_checks: "{{ security_checks + [_security_check] }}"
+  vars:
+    _security_check:
+      id: "{{ check_id }}"
+      category: "{{ check_category }}"
+      weight: "{{ check_weight }}"
+      points: "{{ security_score_weights[check_weight] | int }}"
+      status: "{{ check_status }}"
+      message: "{{ check_message }}"
+      earned: "{{ (security_score_weights[check_weight] | int) if (check_status == 'pass') else 0 }}"

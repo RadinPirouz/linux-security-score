@@ -1,0 +1,11 @@
+---
+- name: Initialize security check results
+  ansible.builtin.set_fact:
+    security_checks: []
+
+- name: Gather OS facts
+  ansible.builtin.setup:
+    gather_subset:
+      - min
+      - network
+      - hardware
