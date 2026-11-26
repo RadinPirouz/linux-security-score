@@ -1,0 +1,30 @@
+---
+# Weights used for scoring (earned_points / max_points * 100)
+security_score_weights:
+  critical: 10
+  high: 5
+  medium: 3
+  low: 1
+
+# Grade thresholds (inclusive lower bound)
+security_score_grades:
+  A: 90
+  B: 75
+  C: 60
+  D: 40
+  F: 0
+
+# Where reports are written (on the control node via fetch, or locally)
+security_score_report_dir: "{{ playbook_dir }}/../reports"
+
+# Preferred MAC: auto | selinux | apparmor
+# auto = score whichever LSM is active; skip the other as N/A
+security_score_mac_preference: auto
+
+# Optional allowlists (extend in group_vars / host_vars)
+security_score_allowed_file_caps: []
+security_score_allowed_ld_preload: []
+security_score_allowed_pam_modules: []
+
+security_score_categories:
+  - mac
