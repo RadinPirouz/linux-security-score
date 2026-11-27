@@ -12,3 +12,6 @@
 
 - name: Detect active LSM
   ansible.builtin.include_tasks: detect_lsm.yml
+
+- name: Run MAC checks (SELinux / AppArmor)
+  ansible.builtin.include_tasks: mac.yml

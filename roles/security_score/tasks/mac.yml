@@ -1,0 +1,85 @@
+---
+# --- SELinux ---
+- name: SELinux — skip when AppArmor is the active MAC
+  when: active_mac != 'selinux'
+  block:
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: selinux_mode_runtime
+        check_category: mac
+        check_weight: critical
+        check_status: skip
+        check_message: "SELinux not the active MAC (active={{ active_mac }})"
+
+- name: SELinux — evaluate when active
+  when: active_mac == 'selinux'
+  block:
+    - name: Read /etc/selinux/config
+      ansible.builtin.slurp:
+        src: /etc/selinux/config
+      register: selinux_config_raw
+      failed_when: false
+
+    - name: Parse SELinux config mode
+      ansible.builtin.set_fact:
+        selinux_config_mode: >-
+          {{
+            (selinux_config_raw.content | b64decode | regex_findall('(?i)^\\s*SELINUX\\s*=\\s*(\\w+)', multiline=True) | first | default('missing'))
+            if (selinux_config_raw.content is defined)
+            else 'missing'
+          }}
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: selinux_mode_runtime
+        check_category: mac
+        check_weight: critical
+        check_status: "{{ 'pass' if (selinux_mode | lower == 'enforcing') else 'fail' }}"
+        check_message: "getenforce={{ selinux_mode }} (expected Enforcing)"
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: selinux_mode_config
+        check_category: mac
+        check_weight: critical
+        check_status: "{{ 'pass' if (selinux_config_mode | lower == 'enforcing') else 'fail' }}"
+        check_message: "SELINUX={{ selinux_config_mode }} in /etc/selinux/config"
+
+    - name: Check shadow SELinux label
+      ansible.builtin.command: ls -Z /etc/shadow
+      register: shadow_label
+      changed_when: false
+      failed_when: false
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: selinux_label_shadow
+        check_category: mac
+        check_weight: critical
+        check_status: "{{ 'pass' if ('shadow_t' in (shadow_label.stdout | default(''))) else ('skip' if shadow_label.rc != 0 else 'fail') }}"
+        check_message: "{{ shadow_label.stdout | default('ls -Z failed') | trim }}"
+
+    - name: Check cmdline does not disable SELinux
+      ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: selinux_cmdline_live
+        check_category: mac
+        check_weight: critical
+        check_status: >-
+          {{
+            'fail' if (
+              'selinux=0' in security_cmdline or
+              'enforcing=0' in security_cmdline or
+              'security=none' in security_cmdline
+            ) else 'pass'
+          }}
+        check_message: >-
+          {{
+            'SELinux disabled via cmdline'
+            if (
+              'selinux=0' in security_cmdline or
+              'enforcing=0' in security_cmdline or
+              'security=none' in security_cmdline
+            ) else 'cmdline LSM flags OK'
+          }}
+
