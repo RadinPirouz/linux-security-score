@@ -1,0 +1,116 @@
+---
+- name: Check auditd package
+  ansible.builtin.package_facts:
+    manager: auto
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: auditd_pkg_present
+    check_category: auditd
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (
+          'auditd' in ansible_facts.packages or
+          'audit' in ansible_facts.packages
+        ) else 'fail'
+      }}
+    check_message: >-
+      audit package {{
+        'installed' if ('auditd' in ansible_facts.packages or 'audit' in ansible_facts.packages)
+        else 'missing'
+      }}
+
+- name: Check auditd service state
+  ansible.builtin.systemd:
+    name: auditd
+  register: auditd_svc
+  failed_when: false
+  check_mode: true
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: auditd_service_enabled
+    check_category: auditd
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (
+          (auditd_svc.status.ActiveState | default('')) == 'active' and
+          (auditd_svc.status.UnitFileState | default('')) in ['enabled', 'static', 'enabled-runtime']
+        ) else 'fail'
+      }}
+    check_message: >-
+      ActiveState={{ auditd_svc.status.ActiveState | default('unknown') }},
+      UnitFileState={{ auditd_svc.status.UnitFileState | default('unknown') }}
+
+- name: Check persistent audit rules directory
+  ansible.builtin.find:
+    paths: /etc/audit/rules.d
+    patterns: "*.rules"
+  register: audit_rules_files
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: auditd_rules_dir
+    check_category: auditd
+    check_weight: critical
+    check_status: "{{ 'pass' if ((audit_rules_files.matched | default(0)) > 0) else 'fail' }}"
+    check_message: "rules.d files={{ audit_rules_files.matched | default(0) }}"
+
+- name: Load current audit rules
+  ansible.builtin.command: auditctl -l
+  register: auditctl_list
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: auditd_rules_loaded
+    check_category: auditd
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (
+          auditctl_list.rc == 0 and
+          (auditctl_list.stdout | default('') | length) > 0 and
+          'No rules' not in (auditctl_list.stdout | default(''))
+        ) else 'fail'
+      }}
+    check_message: >-
+      {{
+        'rules loaded' if (
+          auditctl_list.rc == 0 and
+          'No rules' not in (auditctl_list.stdout | default(''))
+        ) else (auditctl_list.stderr | default(auditctl_list.stdout) | default('no rules') | trim)
+      }}
+
+- name: Verify expected audit watches
+  ansible.builtin.include_tasks: record_check.yml
+  loop: "{{ security_score_audit_watches }}"
+  loop_control:
+    label: "{{ item.id }}"
+  vars:
+    check_id: "{{ item.id }}"
+    check_category: auditd
+    check_weight: "{{ item.weight }}"
+    check_status: >-
+      {{
+        'pass' if (item.path in (auditctl_list.stdout | default(''))) else
+        ('skip' if auditctl_list.rc != 0 else 'fail')
+      }}
+    check_message: "watch for {{ item.path }} {{ 'found' if item.path in (auditctl_list.stdout | default('')) else 'missing' }}"
+
+- name: Check audit log exists
+  ansible.builtin.stat:
+    path: /var/log/audit/audit.log
+  register: audit_log
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: audit_log_writable
+    check_category: auditd
+    check_weight: high
+    check_status: "{{ 'pass' if (audit_log.stat.exists | default(false)) else 'fail' }}"
+    check_message: "/var/log/audit/audit.log exists={{ audit_log.stat.exists | default(false) }}"

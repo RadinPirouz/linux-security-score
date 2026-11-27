@@ -26,5 +26,21 @@ security_score_allowed_file_caps: []
 security_score_allowed_ld_preload: []
 security_score_allowed_pam_modules: []
 
+# Audit watches expected (substring match against auditctl -l)
+security_score_audit_watches:
+  - path: /etc/passwd
+    weight: high
+    id: audit_watch_passwd
+  - path: /etc/shadow
+    weight: critical
+    id: audit_watch_shadow
+  - path: /etc/ld.so.preload
+    weight: critical
+    id: audit_watch_ld_preload
+  - path: /etc/systemd/system
+    weight: high
+    id: audit_watch_systemd
+
 security_score_categories:
   - mac
+  - auditd

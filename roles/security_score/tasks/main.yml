@@ -15,3 +15,6 @@
 
 - name: Run MAC checks (SELinux / AppArmor)
   ansible.builtin.include_tasks: mac.yml
+
+- name: Run auditd checks
+  ansible.builtin.include_tasks: auditd.yml
