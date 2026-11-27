@@ -83,3 +83,92 @@
             ) else 'cmdline LSM flags OK'
           }}
 
+# --- AppArmor ---
+- name: AppArmor — skip when SELinux is the active MAC
+  when: active_mac != 'apparmor'
+  block:
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: apparmor_module_enabled
+        check_category: mac
+        check_weight: critical
+        check_status: skip
+        check_message: "AppArmor not the active MAC (active={{ active_mac }})"
+
+- name: AppArmor — evaluate when active
+  when: active_mac == 'apparmor'
+  block:
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: apparmor_module_enabled
+        check_category: mac
+        check_weight: critical
+        check_status: "{{ 'pass' if (apparmor_kernel | bool) else 'fail' }}"
+        check_message: "AppArmor kernel module enabled={{ apparmor_kernel }}"
+
+    - name: Check apparmor service
+      ansible.builtin.systemd:
+        name: apparmor
+      register: apparmor_svc
+      failed_when: false
+      check_mode: true
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: apparmor_service_enabled
+        check_category: mac
+        check_weight: critical
+        check_status: "{{ 'pass' if (apparmor_svc.status.ActiveState | default('') == 'active') else 'fail' }}"
+        check_message: "apparmor.service ActiveState={{ apparmor_svc.status.ActiveState | default('unknown') }}"
+
+    - name: Get aa-status
+      ansible.builtin.command: aa-status --enabled
+      register: aa_status_enabled
+      changed_when: false
+      failed_when: false
+
+    - name: Count enforce profiles
+      ansible.builtin.shell: |
+        set -o pipefail
+        aa-status 2>/dev/null | awk '/profiles are in enforce mode/{print $1; exit}'
+      args:
+        executable: /bin/bash
+      register: aa_enforce_count
+      changed_when: false
+      failed_when: false
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: apparmor_profiles_enforce
+        check_category: mac
+        check_weight: critical
+        check_status: >-
+          {{
+            'pass' if ((aa_enforce_count.stdout | default('0') | int) > 0)
+            else ('fail' if (apparmor_kernel | bool) else 'skip')
+          }}
+        check_message: "enforce profiles={{ aa_enforce_count.stdout | default('0') }}"
+
+    - name: List disabled AppArmor profiles
+      ansible.builtin.find:
+        paths: /etc/apparmor.d/disable
+        file_type: any
+      register: aa_disabled
+      failed_when: false
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: apparmor_no_disabled_links
+        check_category: mac
+        check_weight: high
+        check_status: "{{ 'pass' if ((aa_disabled.matched | default(0)) == 0) else 'fail' }}"
+        check_message: "disabled profiles={{ aa_disabled.matched | default(0) }}"
+
+# MAC stack present (either)
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: mac_stack_present
+    check_category: mac
+    check_weight: critical
+    check_status: "{{ 'pass' if active_mac in ['selinux', 'apparmor'] else 'fail' }}"
+    check_message: "active_mac={{ active_mac }}"
