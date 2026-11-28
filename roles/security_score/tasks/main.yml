@@ -21,3 +21,6 @@
 
 - name: Run journald checks
   ansible.builtin.include_tasks: journald.yml
+
+- name: Run sysctl / kernel checks
+  ansible.builtin.include_tasks: sysctl.yml

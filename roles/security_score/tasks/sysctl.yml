@@ -1,0 +1,78 @@
+---
+- name: Read sysctl values
+  ansible.builtin.command: "sysctl -n {{ item.key }}"
+  loop: "{{ security_score_sysctl | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: sysctl_reads
+  changed_when: false
+  failed_when: false
+
+- name: Record sysctl checks
+  ansible.builtin.include_tasks: record_check.yml
+  loop: "{{ sysctl_reads.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  vars:
+    check_id: "sysctl_{{ item.item.key | replace('.', '_') }}"
+    check_category: sysctl
+    check_weight: >-
+      {{
+        'critical' if item.item.key == 'kernel.unprivileged_bpf_disabled' else
+        ('high' if item.item.key in [
+          'kernel.yama.ptrace_scope',
+          'kernel.kptr_restrict',
+          'kernel.kexec_load_disabled'
+        ] else 'medium')
+      }}
+    check_status: >-
+      {{
+        'skip' if item.rc != 0 else
+        (
+          'pass' if ((item.stdout | default('-1') | int) >= (item.item.value | int))
+          else 'fail'
+        )
+      }}
+    check_message: "{{ item.item.key }}={{ item.stdout | default('N/A') }} (min {{ item.item.value }})"
+
+- name: Check /tmp mount options
+  ansible.builtin.command: findmnt -n -o OPTIONS -T /tmp
+  register: tmp_mount
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: tmp_mount_noexec
+    check_category: sysctl
+    check_weight: high
+    check_status: >-
+      {{
+        'pass' if ('noexec' in (tmp_mount.stdout | default(''))) else
+        ('skip' if tmp_mount.rc != 0 else 'fail')
+      }}
+    check_message: "/tmp OPTIONS={{ tmp_mount.stdout | default('unknown') }}"
+
+- name: Check kernel tainted
+  ansible.builtin.slurp:
+    src: /proc/sys/kernel/tainted
+  register: tainted_raw
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: kernel_tainted
+    check_category: sysctl
+    check_weight: high
+    check_status: >-
+      {{
+        'pass' if (
+          tainted_raw.content is defined and
+          (tainted_raw.content | b64decode | trim | int) == 0
+        ) else ('skip' if tainted_raw.content is not defined else 'fail')
+      }}
+    check_message: >-
+      tainted={{
+        (tainted_raw.content | b64decode | trim)
+        if (tainted_raw.content is defined) else 'unknown'
+      }}

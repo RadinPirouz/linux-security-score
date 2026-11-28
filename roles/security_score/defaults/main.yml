@@ -41,7 +41,24 @@ security_score_audit_watches:
     weight: high
     id: audit_watch_systemd
 
+# Sysctl expected minima
+security_score_sysctl:
+  kernel.yama.ptrace_scope: 1
+  kernel.kptr_restrict: 1
+  kernel.dmesg_restrict: 1
+  kernel.unprivileged_bpf_disabled: 1
+  kernel.kexec_load_disabled: 1
+  kernel.perf_event_paranoid: 2
+  net.ipv4.conf.all.rp_filter: 1
+  net.ipv4.conf.default.rp_filter: 1
+  net.ipv4.tcp_syncookies: 1
+  net.ipv4.conf.all.accept_redirects: 0
+  net.ipv4.conf.default.accept_redirects: 0
+  net.ipv4.conf.all.send_redirects: 0
+  net.ipv6.conf.all.accept_redirects: 0
+
 security_score_categories:
   - mac
   - auditd
   - journald
+  - sysctl
