@@ -44,3 +44,4 @@ security_score_audit_watches:
 security_score_categories:
   - mac
   - auditd
+  - journald

@@ -1,0 +1,80 @@
+---
+- name: Read journald.conf
+  ansible.builtin.slurp:
+    src: /etc/systemd/journald.conf
+  register: journald_conf_raw
+  failed_when: false
+
+- name: Parse journald Storage=
+  ansible.builtin.set_fact:
+    journald_storage: >-
+      {{
+        (journald_conf_raw.content | b64decode | regex_findall('(?i)^\\s*Storage\\s*=\\s*(\\w+)', multiline=True) | first | default('auto'))
+        if (journald_conf_raw.content is defined)
+        else 'missing'
+      }}
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: journald_storage_persistent
+    check_category: journald
+    check_weight: high
+    check_status: "{{ 'pass' if (journald_storage | lower == 'persistent') else 'fail' }}"
+    check_message: "Storage={{ journald_storage }} (expected persistent)"
+
+- name: Check /var/log/journal exists
+  ansible.builtin.stat:
+    path: /var/log/journal
+  register: var_log_journal
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: journald_var_log_dir
+    check_category: journald
+    check_weight: high
+    check_status: "{{ 'pass' if (var_log_journal.stat.exists | default(false) and var_log_journal.stat.isdir) else 'fail' }}"
+    check_message: "/var/log/journal present={{ var_log_journal.stat.exists | default(false) }}"
+
+- name: Check systemd-journald active
+  ansible.builtin.systemd:
+    name: systemd-journald
+  register: journald_svc
+  failed_when: false
+  check_mode: true
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: journald_service_active
+    check_category: journald
+    check_weight: high
+    check_status: "{{ 'pass' if (journald_svc.status.ActiveState | default('') == 'active') else 'fail' }}"
+    check_message: "ActiveState={{ journald_svc.status.ActiveState | default('unknown') }}"
+
+- name: Parse MaxRetentionSec / SystemMaxUse
+  ansible.builtin.set_fact:
+    journald_max_use: >-
+      {{
+        (journald_conf_raw.content | b64decode | regex_findall('(?i)^\\s*SystemMaxUse\\s*=\\s*(\\S+)', multiline=True) | first | default(''))
+        if (journald_conf_raw.content is defined) else ''
+      }}
+    journald_retention: >-
+      {{
+        (journald_conf_raw.content | b64decode | regex_findall('(?i)^\\s*MaxRetentionSec\\s*=\\s*(\\S+)', multiline=True) | first | default(''))
+        if (journald_conf_raw.content is defined) else ''
+      }}
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: journald_max_use
+    check_category: journald
+    check_weight: medium
+    check_status: "{{ 'pass' if (journald_max_use | length > 0) else 'fail' }}"
+    check_message: "SystemMaxUse={{ journald_max_use | default('unset') }}"
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: journald_retention
+    check_category: journald
+    check_weight: medium
+    check_status: "{{ 'pass' if (journald_retention | length > 0) else 'fail' }}"
+    check_message: "MaxRetentionSec={{ journald_retention | default('unset') }}"
