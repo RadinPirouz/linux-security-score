@@ -24,3 +24,6 @@
 
 - name: Run sysctl / kernel checks
   ansible.builtin.include_tasks: sysctl.yml
+
+- name: Run SSH / PAM checks
+  ansible.builtin.include_tasks: ssh_pam.yml

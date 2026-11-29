@@ -62,3 +62,4 @@ security_score_categories:
   - auditd
   - journald
   - sysctl
+  - ssh_pam

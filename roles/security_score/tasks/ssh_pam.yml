@@ -1,0 +1,90 @@
+---
+- name: Locate sshd_config
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/ssh/sshd_config
+    - /etc/sshd_config
+  register: sshd_config_stats
+
+- name: Set sshd_config path
+  ansible.builtin.set_fact:
+    sshd_config_path: "{{ (sshd_config_stats.results | selectattr('stat.exists') | map(attribute='item') | list | first) | default('') }}"
+
+- name: Read sshd_config
+  ansible.builtin.slurp:
+    src: "{{ sshd_config_path }}"
+  register: sshd_config_raw
+  when: sshd_config_path | length > 0
+  failed_when: false
+
+- name: Parse PermitRootLogin
+  ansible.builtin.set_fact:
+    ssh_permit_root: >-
+      {{
+        (sshd_config_raw.content | b64decode | regex_findall('(?i)^\\s*PermitRootLogin\\s+(\\S+)', multiline=True) | last | default('yes'))
+        if (sshd_config_raw.content is defined) else 'missing'
+      }}
+    ssh_password_auth: >-
+      {{
+        (sshd_config_raw.content | b64decode | regex_findall('(?i)^\\s*PasswordAuthentication\\s+(\\S+)', multiline=True) | last | default('yes'))
+        if (sshd_config_raw.content is defined) else 'missing'
+      }}
+    ssh_agent_fwd: >-
+      {{
+        (sshd_config_raw.content | b64decode | regex_findall('(?i)^\\s*AllowAgentForwarding\\s+(\\S+)', multiline=True) | last | default('yes'))
+        if (sshd_config_raw.content is defined) else 'missing'
+      }}
+    ssh_log_level: >-
+      {{
+        (sshd_config_raw.content | b64decode | regex_findall('(?i)^\\s*LogLevel\\s+(\\S+)', multiline=True) | last | default('INFO'))
+        if (sshd_config_raw.content is defined) else 'missing'
+      }}
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: ssh_permit_root_login
+    check_category: ssh_pam
+    check_weight: high
+    check_status: >-
+      {{
+        'skip' if ssh_permit_root == 'missing' else
+        ('pass' if (ssh_permit_root | lower in ['no', 'prohibit-password', 'without-password']) else 'fail')
+      }}
+    check_message: "PermitRootLogin={{ ssh_permit_root }}"
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: ssh_password_authentication
+    check_category: ssh_pam
+    check_weight: high
+    check_status: >-
+      {{
+        'skip' if ssh_password_auth == 'missing' else
+        ('pass' if (ssh_password_auth | lower == 'no') else 'fail')
+      }}
+    check_message: "PasswordAuthentication={{ ssh_password_auth }}"
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: ssh_allow_agent_forwarding
+    check_category: ssh_pam
+    check_weight: high
+    check_status: >-
+      {{
+        'skip' if ssh_agent_fwd == 'missing' else
+        ('pass' if (ssh_agent_fwd | lower == 'no') else 'fail')
+      }}
+    check_message: "AllowAgentForwarding={{ ssh_agent_fwd }}"
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: ssh_log_level
+    check_category: ssh_pam
+    check_weight: high
+    check_status: >-
+      {{
+        'skip' if ssh_log_level == 'missing' else
+        ('fail' if (ssh_log_level | upper in ['QUIET', 'FATAL', 'ERROR']) else 'pass')
+      }}
+    check_message: "LogLevel={{ ssh_log_level }}"
