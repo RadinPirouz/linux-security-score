@@ -88,3 +88,48 @@
         ('fail' if (ssh_log_level | upper in ['QUIET', 'FATAL', 'ERROR']) else 'pass')
       }}
     check_message: "LogLevel={{ ssh_log_level }}"
+
+- name: Find unexpected PAM auth lines with custom .so
+  ansible.builtin.shell: |
+    set -o pipefail
+    # Flag only module basenames outside the common packaged set
+    allowed='^(pam_unix|pam_deny|pam_permit|pam_env|pam_limits|pam_keyinit|pam_systemd|pam_loginuid|pam_umask|pam_faildelay|pam_nologin|pam_access|pam_time|pam_wheel|pam_succeed_if|pam_localuser|pam_shells|pam_securetty|pam_motd|pam_mail|pam_lastlog|pam_selinux|pam_apparmor|pam_cap|pam_mkhomedir|pam_sss|pam_ldap|pam_krb5|pam_google_authenticator|pam_oath|pam_pwquality|pam_pwhistory|pam_cracklib|pam_faillock|pam_tally2|pam_group|pam_filter|pam_echo|pam_exec|pam_namespace|pam_xauth|pam_gnome_keyring|pam_fprintd|pam_extrausers|pam_ecryptfs|pam_ccreds|pam_pkcs11|pam_mount|pam_tmpdir|pam_umask|pam_warn|pam_issue|pam_rhosts|pam_debug|pam_stress)$'
+    grep -RIhE '^\s*(auth|account|password|session)\b' /etc/pam.d 2>/dev/null \
+      | grep -E '\.so\b' \
+      | awk '{for(i=1;i<=NF;i++) if($i ~ /\.so$/){split($i,a,"/"); print a[length(a)];}}' \
+      | sed 's/\.so$//' \
+      | sort -u \
+      | while read -r mod; do
+          echo "$mod" | grep -Eq "$allowed" || echo "$mod.so"
+        done || true
+  args:
+    executable: /bin/bash
+  register: pam_custom
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: pam_no_unexpected_modules
+    check_category: ssh_pam
+    check_weight: critical
+    check_status: "{{ 'pass' if ((pam_custom.stdout_lines | default([]) | length) == 0) else 'fail' }}"
+    check_message: "unexpected PAM modules={{ pam_custom.stdout_lines | default([]) | length }}"
+
+- name: Check PAM module directories permissions
+  ansible.builtin.shell: |
+    set -o pipefail
+    find /lib /lib64 /usr/lib /usr/lib64 -path '*/security/*.so' -perm /o+w 2>/dev/null | head -20 || true
+  args:
+    executable: /bin/bash
+  register: pam_world_writable
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: pam_modules_not_world_writable
+    check_category: ssh_pam
+    check_weight: critical
+    check_status: "{{ 'pass' if ((pam_world_writable.stdout_lines | default([]) | length) == 0) else 'fail' }}"
+    check_message: "world-writable PAM .so count={{ pam_world_writable.stdout_lines | default([]) | length }}"
