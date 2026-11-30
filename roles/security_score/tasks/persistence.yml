@@ -1,0 +1,117 @@
+---
+- name: Check /etc/ld.so.preload
+  ansible.builtin.stat:
+    path: /etc/ld.so.preload
+  register: ld_preload_stat
+
+- name: Read ld.so.preload if present
+  ansible.builtin.slurp:
+    src: /etc/ld.so.preload
+  register: ld_preload_raw
+  when: ld_preload_stat.stat.exists | default(false)
+  failed_when: false
+
+- name: Evaluate ld.so.preload content
+  ansible.builtin.set_fact:
+    ld_preload_lines: >-
+      {{
+        (ld_preload_raw.content | b64decode | trim).splitlines()
+        | reject('match', '^\\s*$')
+        | reject('match', '^\\s*#')
+        | list
+        if (ld_preload_stat.stat.exists | default(false) and ld_preload_raw.content is defined)
+        else []
+      }}
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: ld_so_preload_empty
+    check_category: persistence
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (
+          not (ld_preload_stat.stat.exists | default(false)) or
+          ((ld_preload_lines | difference(security_score_allowed_ld_preload)) | length == 0)
+        ) else 'fail'
+      }}
+    check_message: "ld.so.preload entries={{ ld_preload_lines | length }}"
+
+- name: Scan apt Pre-Invoke backdoors
+  ansible.builtin.shell: |
+    set -o pipefail
+    if [ -d /etc/apt ]; then
+      grep -RInE 'APT::(Update|Get)::Pre-Invoke|DPkg::Pre-Invoke' /etc/apt 2>/dev/null || true
+    else
+      echo '__NO_APT__'
+    fi
+  args:
+    executable: /bin/bash
+  register: apt_preinvoke
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: apt_conf_no_preinvoke
+    check_category: persistence
+    check_weight: critical
+    check_status: >-
+      {{
+        'skip' if ('__NO_APT__' in (apt_preinvoke.stdout | default(''))) else
+        ('pass' if ((apt_preinvoke.stdout_lines | default([]) | length) == 0) else 'fail')
+      }}
+    check_message: "apt Pre-Invoke hits={{ apt_preinvoke.stdout_lines | default([]) | reject('search', '__NO_APT__') | list | length }}"
+
+- name: Find unexpected systemd drop-ins with ExecStartPost helpers
+  ansible.builtin.shell: |
+    set -o pipefail
+    grep -RInE '^\\s*ExecStart(Pre|Post)=' /etc/systemd/system 2>/dev/null \
+      | grep -viE '(packagekit|snap|apt-|unattended|fwupd|chrony|rsyslog|systemd-)' \
+      | head -50 || true
+  args:
+    executable: /bin/bash
+  register: systemd_exec_helpers
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: systemd_dropin_exec_helpers
+    check_category: persistence
+    check_weight: critical
+    check_status: "{{ 'pass' if ((systemd_exec_helpers.stdout_lines | default([]) | length) == 0) else 'fail' }}"
+    check_message: "ExecStartPre/Post hits under /etc/systemd/system={{ systemd_exec_helpers.stdout_lines | default([]) | length }}"
+
+- name: List linger users
+  ansible.builtin.find:
+    paths: /var/lib/systemd/linger
+    file_type: file
+  register: linger_users
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: systemd_linger_inventory
+    check_category: persistence
+    check_weight: high
+    check_status: pass
+    check_message: "linger users={{ linger_users.files | default([]) | map(attribute='path') | map('basename') | list | join(', ') | default('none', true) }}"
+
+- name: Flag ExecStart under /tmp or /dev/shm in custom units
+  ansible.builtin.shell: |
+    set -o pipefail
+    grep -RInE '^\\s*ExecStart=.*(/tmp/|/dev/shm/)' /etc/systemd/system /etc/systemd/user 2>/dev/null | head -20 || true
+  args:
+    executable: /bin/bash
+  register: systemd_tmp_exec
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: systemd_execstart_safe
+    check_category: persistence
+    check_weight: critical
+    check_status: "{{ 'pass' if ((systemd_tmp_exec.stdout_lines | default([]) | length) == 0) else 'fail' }}"
+    check_message: "ExecStart in tmp/shm={{ systemd_tmp_exec.stdout_lines | default([]) | length }}"

@@ -30,3 +30,6 @@
 
 - name: Run privilege checks
   ansible.builtin.include_tasks: privileges.yml
+
+- name: Run persistence / integrity checks
+  ansible.builtin.include_tasks: persistence.yml

@@ -64,3 +64,4 @@ security_score_categories:
   - sysctl
   - ssh_pam
   - privileges
+  - persistence
