@@ -63,3 +63,4 @@ security_score_categories:
   - journald
   - sysctl
   - ssh_pam
+  - privileges

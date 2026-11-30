@@ -1,0 +1,109 @@
+---
+- name: Inventory file capabilities (limited depth for speed)
+  ansible.builtin.shell: |
+    set -o pipefail
+    if command -v getcap >/dev/null 2>&1; then
+      getcap -r /usr /bin /sbin /opt 2>/dev/null | head -500 || true
+    else
+      echo '__GETCAP_MISSING__'
+    fi
+  args:
+    executable: /bin/bash
+  register: getcap_out
+  changed_when: false
+  failed_when: false
+
+- name: Detect dangerous file capabilities
+  ansible.builtin.set_fact:
+    getcap_missing: "{{ '__GETCAP_MISSING__' in (getcap_out.stdout | default('')) }}"
+    dangerous_caps: >-
+      {{
+        getcap_out.stdout_lines | default([])
+        | select('search', '(?i)cap_(setuid|setgid|dac_override|sys_admin|sys_ptrace|sys_module)=')
+        | list
+      }}
+    interpreter_caps: >-
+      {{
+        getcap_out.stdout_lines | default([])
+        | select('search', '(?i)/(python|perl|ruby|php|bash|node)[0-9.]*\\s')
+        | list
+      }}
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: file_caps_dangerous
+    check_category: privileges
+    check_weight: critical
+    check_status: >-
+      {{
+        'skip' if (getcap_missing | bool) else
+        ('pass' if ((dangerous_caps | length) == 0) else 'fail')
+      }}
+    check_message: "{{ 'getcap not installed' if (getcap_missing | bool) else ('dangerous caps=' + (dangerous_caps | length | string)) }}"
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: file_caps_no_interpreters
+    check_category: privileges
+    check_weight: critical
+    check_status: >-
+      {{
+        'skip' if (getcap_missing | bool) else
+        ('pass' if ((interpreter_caps | length) == 0) else 'fail')
+      }}
+    check_message: "interpreter caps={{ interpreter_caps | length }}"
+
+- name: "Check sudoers for NOPASSWD ALL"
+  ansible.builtin.shell: |
+    set -o pipefail
+    grep -RInE 'NOPASSWD\\s*:\\s*ALL' /etc/sudoers /etc/sudoers.d 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  register: sudo_nopasswd
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: sudoers_no_nopasswd_all
+    check_category: privileges
+    check_weight: critical
+    check_status: "{{ 'pass' if ((sudo_nopasswd.stdout_lines | default([]) | length) == 0) else 'fail' }}"
+    check_message: "NOPASSWD:ALL hits={{ sudo_nopasswd.stdout_lines | default([]) | length }}"
+
+- name: Check /etc/shadow permissions
+  ansible.builtin.stat:
+    path: /etc/shadow
+  register: shadow_stat
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: sensitive_file_modes_shadow
+    check_category: privileges
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (
+          shadow_stat.stat.exists | default(false) and
+          (shadow_stat.stat.mode | default('666'))[-3:] in ['000', '400', '440', '640']
+        ) else 'fail'
+      }}
+    check_message: "/etc/shadow mode={{ shadow_stat.stat.mode | default('missing') }}"
+
+- name: Scan polkit rules for blanket YES
+  ansible.builtin.shell: |
+    set -o pipefail
+    grep -RInE 'polkit\\.Result\\.YES|return\\s+\"yes\"' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  register: polkit_yes
+  changed_when: false
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: polkit_no_blanket_yes
+    check_category: privileges
+    check_weight: critical
+    check_status: "{{ 'pass' if ((polkit_yes.stdout_lines | default([]) | length) == 0) else 'fail' }}"
+    check_message: "polkit YES hits={{ polkit_yes.stdout_lines | default([]) | length }}"
