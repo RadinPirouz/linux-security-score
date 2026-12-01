@@ -36,3 +36,6 @@
 
 - name: Run weak service checks
   ansible.builtin.include_tasks: weak_services.yml
+
+- name: Run container runtime checks
+  ansible.builtin.include_tasks: containers.yml

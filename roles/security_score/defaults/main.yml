@@ -74,3 +74,4 @@ security_score_categories:
   - privileges
   - persistence
   - weak_services
+  - containers

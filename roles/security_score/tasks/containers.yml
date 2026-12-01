@@ -1,0 +1,112 @@
+---
+- name: Detect docker binary
+  ansible.builtin.command: which docker
+  register: docker_which
+  changed_when: false
+  failed_when: false
+
+- name: Skip container checks when docker absent
+  when: docker_which.rc != 0
+  block:
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: docker_socket_exposure
+        check_category: containers
+        check_weight: critical
+        check_status: skip
+        check_message: "docker not installed"
+
+- name: Evaluate docker runtime when present
+  when: docker_which.rc == 0
+  block:
+    - name: List running containers with dangerous flags
+      ansible.builtin.shell: |
+        set -o pipefail
+        ids=$(docker ps -q 2>/dev/null || true)
+        if [ -z "$ids" ]; then
+          exit 0
+        fi
+        docker inspect $ids 2>/dev/null | python3 -c '
+        import json,sys
+        data=json.load(sys.stdin)
+        for c in data:
+            hc=c.get("HostConfig") or {}
+            print(
+                c.get("Name",""),
+                "privileged="+str(hc.get("Privileged")).lower(),
+                "pidmode="+str(hc.get("PidMode") or ""),
+                "network="+str(hc.get("NetworkMode") or ""),
+                "binds="+str(hc.get("Binds") or ""),
+            )
+        ' || true
+      args:
+        executable: /bin/bash
+      register: docker_inspect
+      changed_when: false
+      failed_when: false
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: docker_no_privileged
+        check_category: containers
+        check_weight: critical
+        check_status: "{{ 'pass' if ('privileged=true' not in (docker_inspect.stdout | default(''))) else 'fail' }}"
+        check_message: "privileged containers present={{ 'yes' if 'privileged=true' in (docker_inspect.stdout | default('')) else 'no' }}"
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: docker_no_host_pid
+        check_category: containers
+        check_weight: critical
+        check_status: "{{ 'pass' if ('pidmode=host' not in (docker_inspect.stdout | default(''))) else 'fail' }}"
+        check_message: "host PID mode={{ 'yes' if 'pidmode=host' in (docker_inspect.stdout | default('')) else 'no' }}"
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: docker_no_docker_sock_mount
+        check_category: containers
+        check_weight: critical
+        check_status: "{{ 'pass' if ('docker.sock' not in (docker_inspect.stdout | default(''))) else 'fail' }}"
+        check_message: "docker.sock mount={{ 'yes' if 'docker.sock' in (docker_inspect.stdout | default('')) else 'no' }}"
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: docker_no_root_bind
+        check_category: containers
+        check_weight: critical
+        check_status: "{{ 'pass' if (docker_inspect.stdout | default('') is not search('\\\":/\\\"|/: ')) else 'fail' }}"
+        check_message: "host root-style bind mount scan complete"
+
+    - name: Check compose files for cap_drop
+      ansible.builtin.shell: |
+        set -o pipefail
+        files=$(find /opt /srv /home /root /var/lib -maxdepth 4 \( -name 'docker-compose.yml' -o -name 'compose.yml' \) 2>/dev/null | head -30)
+        if [ -z "$files" ]; then
+          echo '__NO_COMPOSE__'
+          exit 0
+        fi
+        bad=0
+        for f in $files; do
+          if ! grep -q 'cap_drop' "$f" 2>/dev/null; then
+            echo "missing_cap_drop:$f"
+            bad=1
+          fi
+        done
+        [ "$bad" -eq 0 ] && echo '__OK__'
+      args:
+        executable: /bin/bash
+      register: compose_caps
+      changed_when: false
+      failed_when: false
+
+    - ansible.builtin.include_tasks: record_check.yml
+      vars:
+        check_id: compose_cap_drop
+        check_category: containers
+        check_weight: high
+        check_status: >-
+          {{
+            'skip' if ('__NO_COMPOSE__' in (compose_caps.stdout | default(''))) else
+            ('pass' if ('__OK__' in (compose_caps.stdout | default(''))) else 'fail')
+          }}
+        check_message: "compose cap_drop scan lines={{ compose_caps.stdout_lines | default([]) | length }}"
