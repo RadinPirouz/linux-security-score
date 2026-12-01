@@ -33,3 +33,6 @@
 
 - name: Run persistence / integrity checks
   ansible.builtin.include_tasks: persistence.yml
+
+- name: Run weak service checks
+  ansible.builtin.include_tasks: weak_services.yml

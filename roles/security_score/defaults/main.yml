@@ -57,6 +57,14 @@ security_score_sysctl:
   net.ipv4.conf.all.send_redirects: 0
   net.ipv6.conf.all.accept_redirects: 0
 
+# Weak services that should not listen publicly
+security_score_risky_ports:
+  - { port: 2375, id: docker_tcp_plain, weight: critical, desc: "Docker API without TLS" }
+  - { port: 873, id: rsync_daemon, weight: high, desc: "rsync daemon" }
+  - { port: 631, id: cups_remote, weight: high, desc: "CUPS IPP" }
+  - { port: 2049, id: nfs_export, weight: high, desc: "NFS" }
+  - { port: 445, id: samba, weight: high, desc: "SMB/Samba" }
+
 security_score_categories:
   - mac
   - auditd
@@ -65,3 +73,4 @@ security_score_categories:
   - ssh_pam
   - privileges
   - persistence
+  - weak_services

@@ -1,0 +1,118 @@
+---
+- name: Collect listening TCP sockets
+  ansible.builtin.shell: |
+    set -o pipefail
+    if command -v ss >/dev/null 2>&1; then
+      ss -lntH 2>/dev/null | awk '{print $4}' || true
+    else
+      netstat -lnt 2>/dev/null | awk 'NR>2{print $4}' || true
+    fi
+  args:
+    executable: /bin/bash
+  register: listen_addrs
+  changed_when: false
+  failed_when: false
+
+- name: Evaluate risky public listeners
+  ansible.builtin.include_tasks: record_check.yml
+  loop: "{{ security_score_risky_ports }}"
+  loop_control:
+    label: "{{ item.id }}"
+  vars:
+    _public_hit: >-
+      {{
+        listen_addrs.stdout_lines | default([])
+        | select('search', '([:*]|0\\.0\\.0\\.0|\\[::\\]):' + (item.port | string) + '$')
+        | list
+      }}
+    check_id: "listener_{{ item.id }}"
+    check_category: weak_services
+    check_weight: "{{ item.weight }}"
+    check_status: "{{ 'pass' if ((_public_hit | length) == 0) else 'fail' }}"
+    check_message: "{{ item.desc }} port {{ item.port }} public_listeners={{ _public_hit | length }}"
+
+- name: Check NFS exports for dangerous options
+  ansible.builtin.stat:
+    path: /etc/exports
+  register: nfs_exports_stat
+
+- name: Read NFS exports
+  ansible.builtin.slurp:
+    src: /etc/exports
+  register: nfs_exports_raw
+  when: nfs_exports_stat.stat.exists | default(false)
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: nfs_no_insecure_exports
+    check_category: weak_services
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (not (nfs_exports_stat.stat.exists | default(false))) else
+        (
+          'fail' if (
+            (nfs_exports_raw.content | b64decode | regex_search('(?i)no_root_squash|\\*\\s*\\('))
+          ) else 'pass'
+        )
+      }}
+    check_message: >-
+      {{
+        'no /etc/exports' if (not (nfs_exports_stat.stat.exists | default(false)))
+        else 'exports present; checked for * and no_root_squash'
+      }}
+
+- name: Check rsyncd.conf hardening if present
+  ansible.builtin.stat:
+    path: /etc/rsyncd.conf
+  register: rsyncd_stat
+
+- name: Read rsyncd.conf
+  ansible.builtin.slurp:
+    src: /etc/rsyncd.conf
+  register: rsyncd_raw
+  when: rsyncd_stat.stat.exists | default(false)
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: rsyncd_readonly_auth
+    check_category: weak_services
+    check_weight: critical
+    check_status: >-
+      {{
+        'pass' if (not (rsyncd_stat.stat.exists | default(false))) else
+        (
+          'pass' if (
+            (rsyncd_raw.content | b64decode | regex_search('(?i)read\\s*only\\s*=\\s*true|read only\\s*=\\s*yes')) and
+            (rsyncd_raw.content | b64decode | regex_search('(?i)auth\\s*users\\s*='))
+          ) else 'fail'
+        )
+      }}
+    check_message: >-
+      {{
+        'rsyncd.conf absent (OK)' if (not (rsyncd_stat.stat.exists | default(false)))
+        else 'rsyncd.conf present; require read only + auth users'
+      }}
+
+- name: Check cups-browsed disabled
+  ansible.builtin.systemd:
+    name: cups-browsed
+  register: cups_browsed_svc
+  failed_when: false
+  check_mode: true
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: cups_browsed_disabled
+    check_category: weak_services
+    check_weight: high
+    check_status: >-
+      {{
+        'pass' if (
+          (cups_browsed_svc.status.LoadState | default('not-found')) in ['not-found', 'masked'] or
+          (cups_browsed_svc.status.ActiveState | default('inactive')) != 'active'
+        ) else 'fail'
+      }}
+    check_message: "cups-browsed ActiveState={{ cups_browsed_svc.status.ActiveState | default('not-found') }}"
