@@ -1,0 +1,77 @@
+---
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: cmdline_no_lsm_disable
+    check_category: boot
+    check_weight: critical
+    check_status: >-
+      {{
+        'fail' if (
+          'selinux=0' in security_cmdline or
+          'enforcing=0' in security_cmdline or
+          'apparmor=0' in security_cmdline or
+          'security=none' in security_cmdline or
+          'module.sig_enforce=0' in security_cmdline or
+          'rd.break' in security_cmdline
+        ) else 'pass'
+      }}
+    check_message: "cmdline={{ security_cmdline[:120] }}..."
+
+- name: Check EFI firmware presence
+  ansible.builtin.stat:
+    path: /sys/firmware/efi
+  register: efi_sys
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: boot_uefi_detected
+    check_category: boot
+    check_weight: medium
+    check_status: pass
+    check_message: "UEFI={{ efi_sys.stat.exists | default(false) }}"
+
+- name: Read GRUB default when present
+  ansible.builtin.stat:
+    path: /etc/default/grub
+  register: grub_default_stat
+
+- name: Slurp GRUB defaults
+  ansible.builtin.slurp:
+    src: /etc/default/grub
+  register: grub_default_raw
+  when: grub_default_stat.stat.exists | default(false)
+  failed_when: false
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: grub_no_lsm_disable
+    check_category: boot
+    check_weight: critical
+    check_status: >-
+      {{
+        'skip' if (not (grub_default_stat.stat.exists | default(false))) else
+        (
+          'fail' if (
+            grub_default_raw.content is defined and (
+              'selinux=0' in (grub_default_raw.content | b64decode) or
+              'enforcing=0' in (grub_default_raw.content | b64decode) or
+              'apparmor=0' in (grub_default_raw.content | b64decode) or
+              'security=none' in (grub_default_raw.content | b64decode)
+            )
+          ) else 'pass'
+        )
+      }}
+    check_message: "/etc/default/grub LSM disable params absent"
+
+- name: Verify running kernel image exists
+  ansible.builtin.stat:
+    path: "/boot/vmlinuz-{{ ansible_kernel }}"
+  register: vmlinuz_stat
+
+- ansible.builtin.include_tasks: record_check.yml
+  vars:
+    check_id: kernel_version_file
+    check_category: boot
+    check_weight: high
+    check_status: "{{ 'pass' if (vmlinuz_stat.stat.exists | default(false)) else 'fail' }}"
+    check_message: "/boot/vmlinuz-{{ ansible_kernel }} exists={{ vmlinuz_stat.stat.exists | default(false) }}"

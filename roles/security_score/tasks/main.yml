@@ -39,3 +39,6 @@
 
 - name: Run container runtime checks
   ansible.builtin.include_tasks: containers.yml
+
+- name: Run boot / cmdline checks
+  ansible.builtin.include_tasks: boot.yml

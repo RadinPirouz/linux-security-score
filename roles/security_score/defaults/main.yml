@@ -26,21 +26,6 @@ security_score_allowed_file_caps: []
 security_score_allowed_ld_preload: []
 security_score_allowed_pam_modules: []
 
-# Audit watches expected (substring match against auditctl -l)
-security_score_audit_watches:
-  - path: /etc/passwd
-    weight: high
-    id: audit_watch_passwd
-  - path: /etc/shadow
-    weight: critical
-    id: audit_watch_shadow
-  - path: /etc/ld.so.preload
-    weight: critical
-    id: audit_watch_ld_preload
-  - path: /etc/systemd/system
-    weight: high
-    id: audit_watch_systemd
-
 # Sysctl expected minima
 security_score_sysctl:
   kernel.yama.ptrace_scope: 1
@@ -56,6 +41,21 @@ security_score_sysctl:
   net.ipv4.conf.default.accept_redirects: 0
   net.ipv4.conf.all.send_redirects: 0
   net.ipv6.conf.all.accept_redirects: 0
+
+# Audit watches expected (substring match against auditctl -l)
+security_score_audit_watches:
+  - path: /etc/passwd
+    weight: high
+    id: audit_watch_passwd
+  - path: /etc/shadow
+    weight: critical
+    id: audit_watch_shadow
+  - path: /etc/ld.so.preload
+    weight: critical
+    id: audit_watch_ld_preload
+  - path: /etc/systemd/system
+    weight: high
+    id: audit_watch_systemd
 
 # Weak services that should not listen publicly
 security_score_risky_ports:
@@ -75,3 +75,4 @@ security_score_categories:
   - persistence
   - weak_services
   - containers
+  - boot
