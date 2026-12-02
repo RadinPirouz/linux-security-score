@@ -1,0 +1,94 @@
+---
+- name: Compute scoring totals
+  ansible.builtin.set_fact:
+    security_score_scored: "{{ security_checks | rejectattr('status', 'equalto', 'skip') | list }}"
+    security_score_passed: "{{ security_checks | selectattr('status', 'equalto', 'pass') | list }}"
+    security_score_failed: "{{ security_checks | selectattr('status', 'equalto', 'fail') | list }}"
+    security_score_skipped: "{{ security_checks | selectattr('status', 'equalto', 'skip') | list }}"
+
+- name: Sum points
+  ansible.builtin.set_fact:
+    security_score_max_points: "{{ security_score_scored | map(attribute='points') | map('int') | sum }}"
+    security_score_earned_points: "{{ security_score_passed | map(attribute='points') | map('int') | sum }}"
+
+- name: Calculate percent score
+  ansible.builtin.set_fact:
+    security_score_percent: >-
+      {{
+        (
+          ((security_score_earned_points | float) / (security_score_max_points | float) * 100)
+          if ((security_score_max_points | int) > 0) else 0
+        ) | round(1)
+      }}
+
+- name: Assign letter grade
+  ansible.builtin.set_fact:
+    security_score_grade: >-
+      {{
+        'A' if (security_score_percent | float) >= (security_score_grades.A | float) else
+        ('B' if (security_score_percent | float) >= (security_score_grades.B | float) else
+        ('C' if (security_score_percent | float) >= (security_score_grades.C | float) else
+        ('D' if (security_score_percent | float) >= (security_score_grades.D | float) else 'F')))
+      }}
+
+- name: Reset category scores
+  ansible.builtin.set_fact:
+    security_category_scores: {}
+
+- name: Compute each category score
+  ansible.builtin.set_fact:
+    security_category_scores: >-
+      {{
+        security_category_scores | combine({
+          item: {
+            'pass': (security_checks | selectattr('category', 'equalto', item) | selectattr('status', 'equalto', 'pass') | list | length),
+            'fail': (security_checks | selectattr('category', 'equalto', item) | selectattr('status', 'equalto', 'fail') | list | length),
+            'skip': (security_checks | selectattr('category', 'equalto', item) | selectattr('status', 'equalto', 'skip') | list | length),
+            'earned': (security_checks | selectattr('category', 'equalto', item) | selectattr('status', 'equalto', 'pass') | map(attribute='points') | map('int') | sum),
+            'max': (security_checks | selectattr('category', 'equalto', item) | rejectattr('status', 'equalto', 'skip') | map(attribute='points') | map('int') | sum)
+          }
+        })
+      }}
+  loop: "{{ security_score_categories }}"
+
+- name: Ensure report directory on control node
+  ansible.builtin.file:
+    path: "{{ security_score_report_dir }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+  run_once: false
+
+- name: Render markdown report on target then fetch
+  ansible.builtin.template:
+    src: report.md.j2
+    dest: "/tmp/security_score_{{ inventory_hostname }}.md"
+    mode: "0644"
+
+- name: Fetch reports to control node
+  ansible.builtin.fetch:
+    src: "/tmp/security_score_{{ inventory_hostname }}.md"
+    dest: "{{ security_score_report_dir }}/"
+    flat: true
+
+- name: Display score summary
+  ansible.builtin.debug:
+    msg: |
+      ============================================================
+      Linux Security Score — {{ inventory_hostname }}
+      ============================================================
+      Score : {{ security_score_percent }}%  ({{ security_score_earned_points }}/{{ security_score_max_points }} points)
+      Grade : {{ security_score_grade }}
+      Pass  : {{ security_score_passed | length }}
+      Fail  : {{ security_score_failed | length }}
+      Skip  : {{ security_score_skipped | length }}
+      Active MAC: {{ active_mac }}
+      Report: {{ security_score_report_dir }}/security_score_{{ inventory_hostname }}.md
+      ============================================================
+      Failed checks:
+      {% for c in security_score_failed %}
+      - [{{ c.weight }}] {{ c.id }}: {{ c.message }}
+      {% else %}
+      (none)
+      {% endfor %}

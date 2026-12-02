@@ -1,0 +1,52 @@
+# Linux Security Score Report
+
+| Field | Value |
+| --- | --- |
+| Host | `{{ inventory_hostname }}` |
+| Generated | {{ ansible_date_time.iso8601 | default('n/a') }} |
+| OS | {{ ansible_distribution | default('?') }} {{ ansible_distribution_version | default('') }} |
+| Kernel | {{ ansible_kernel | default('?') }} |
+| Active MAC | `{{ active_mac }}` |
+| **Score** | **{{ security_score_percent }}% ({{ security_score_earned_points }}/{{ security_score_max_points }})** |
+| **Grade** | **{{ security_score_grade }}** |
+| Pass / Fail / Skip | {{ security_score_passed | length }} / {{ security_score_failed | length }} / {{ security_score_skipped | length }} |
+
+## Grade scale
+
+| Grade | Score |
+| --- | --- |
+| A | ≥ {{ security_score_grades.A }}% |
+| B | ≥ {{ security_score_grades.B }}% |
+| C | ≥ {{ security_score_grades.C }}% |
+| D | ≥ {{ security_score_grades.D }}% |
+| F | < {{ security_score_grades.D }}% |
+
+Weights: critical={{ security_score_weights.critical }}, high={{ security_score_weights.high }}, medium={{ security_score_weights.medium }}, low={{ security_score_weights.low }}
+
+## Category breakdown
+
+| Category | Pass | Fail | Skip | Points |
+| --- | ---: | ---: | ---: | ---: |
+{% for cat, data in security_category_scores.items() %}
+| {{ cat }} | {{ data.pass }} | {{ data.fail }} | {{ data.skip }} | {{ data.earned }}/{{ data.max }} |
+{% endfor %}
+
+## Failed checks
+
+{% if security_score_failed | length == 0 %}
+None — all scored checks passed.
+{% else %}
+| ID | Weight | Message |
+| --- | --- | --- |
+{% for c in security_score_failed %}
+| `{{ c.id }}` | {{ c.weight }} | {{ c.message }} |
+{% endfor %}
+{% endif %}
+
+## All checks
+
+| ID | Category | Weight | Status | Message |
+| --- | --- | --- | --- | --- |
+{% for c in security_checks %}
+| `{{ c.id }}` | {{ c.category }} | {{ c.weight }} | {{ c.status }} | {{ c.message }} |
+{% endfor %}

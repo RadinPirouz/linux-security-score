@@ -42,3 +42,6 @@
 
 - name: Run boot / cmdline checks
   ansible.builtin.include_tasks: boot.yml
+
+- name: Compute score and emit report
+  ansible.builtin.include_tasks: score.yml
