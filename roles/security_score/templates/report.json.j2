@@ -1,0 +1,25 @@
+{{
+  {
+    "host": inventory_hostname,
+    "generated": (ansible_date_time.iso8601 if ansible_date_time is defined else None),
+    "os": {
+      "distribution": ansible_distribution | default(None),
+      "version": ansible_distribution_version | default(None),
+      "kernel": ansible_kernel | default(None)
+    },
+    "active_mac": active_mac,
+    "score": {
+      "percent": security_score_percent | float,
+      "earned_points": security_score_earned_points | int,
+      "max_points": security_score_max_points | int,
+      "grade": security_score_grade,
+      "pass": security_score_passed | length,
+      "fail": security_score_failed | length,
+      "skip": security_score_skipped | length
+    },
+    "weights": security_score_weights,
+    "grades": security_score_grades,
+    "categories": security_category_scores,
+    "checks": security_checks
+  } | to_nice_json
+}}

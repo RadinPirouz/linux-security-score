@@ -66,11 +66,20 @@
     dest: "/tmp/security_score_{{ inventory_hostname }}.md"
     mode: "0644"
 
+- name: Render JSON report
+  ansible.builtin.template:
+    src: report.json.j2
+    dest: "/tmp/security_score_{{ inventory_hostname }}.json"
+    mode: "0644"
+
 - name: Fetch reports to control node
   ansible.builtin.fetch:
-    src: "/tmp/security_score_{{ inventory_hostname }}.md"
+    src: "{{ item }}"
     dest: "{{ security_score_report_dir }}/"
     flat: true
+  loop:
+    - "/tmp/security_score_{{ inventory_hostname }}.md"
+    - "/tmp/security_score_{{ inventory_hostname }}.json"
 
 - name: Display score summary
   ansible.builtin.debug:
