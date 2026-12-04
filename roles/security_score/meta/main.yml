@@ -3,7 +3,10 @@ galaxy_info:
   role_name: security_score
   namespace: linux_security_score
   author: RadinPirouz
-  description: Linux host security assessment role.
+  description: >
+    Read-only Linux host security assessment that produces a weighted score
+    and letter grade across MAC, auditd, sysctl, SSH/PAM, privileges,
+    persistence, services, containers, and boot hardening.
   license: MIT
   min_ansible_version: "2.14"
   platforms:
@@ -23,5 +26,8 @@ galaxy_info:
     - security
     - linux
     - audit
+    - hardening
+    - compliance
+    - scoring
 
 dependencies: []
